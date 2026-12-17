@@ -1,0 +1,57 @@
+// PLAYWRIGHT_MODULE 환경변수로 설치된 playwright의 index.mjs 경로를 지정할 수 있습니다.
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createAppServer } from '../server.mjs';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const server = createAppServer(); server.listen(0, '127.0.0.1'); await once(server, 'listening');
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {}) });
+const errors = [];
+await mkdir(new URL('../test-results/', import.meta.url), { recursive: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(origin);
+  await page.locator('#nickname').fill('추억대장');
+  await page.screenshot({ path: fileURLToPath(new URL('../test-results/login-desktop.png', import.meta.url)) });
+  await page.locator('#login-form button').click(); await page.waitForURL('**/albums/');
+  await page.locator('#create').click(); await page.locator('#album-title').fill('여름 <추억> & 친구'); await page.locator('#album-description').fill('함께라서 즐거웠던 여행');
+  await page.locator('dialog form button').click(); await page.waitForURL('**/album/?id=*');
+  await page.getByRole('heading', { name: '여름 <추억> & 친구', exact: true }).waitFor();
+  const albumUrl = page.url();
+  await page.locator('#invite').click(); const code = await page.locator('#invite-code').inputValue(); assert.ok(code.length >= 12);
+  await page.locator('#close-dialog').click();
+  // A real tiny PNG exercises IndexedDB Blob persistence and image validation.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+  await page.locator('#photo-files').setInputFiles({ name: 'memory.png', mimeType: 'image/png', buffer: png });
+  await page.locator('#upload-status').getByText(/1장 업로드 완료/).waitFor();
+  await page.locator('.photo-card').click(); await page.locator('.lightbox-image img').waitFor();
+  const downloadPromise = page.waitForEvent('download'); await page.locator('#download').click(); const download = await downloadPromise; assert.equal(download.suggestedFilename(), 'memory.png');
+  await page.keyboard.press('Escape');
+  await page.reload(); await page.locator('.photo-card img').waitFor();
+  await page.locator('#photo-files').setInputFiles({ name: 'fake.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fake') });
+  await page.locator('#upload-status').getByText(/1장 실패/).waitFor();
+  assert.equal(await page.locator('.photo-card').count(), 1);
+  await page.screenshot({ path: fileURLToPath(new URL('../test-results/album-desktop.png', import.meta.url)) });
+  await page.getByRole('link', { name: '내 앨범으로', exact: false }).click();
+  await page.locator('.album-card').waitFor(); await page.locator('#join').click(); await page.locator('#join-code').fill(code); await page.locator('dialog form button').click(); await page.waitForURL(albumUrl);
+  await page.locator('#edit').click(); await page.locator('#edit-info').click(); await page.locator('#album-title').fill('수정된 앨범'); await page.locator('dialog form button').click(); await page.getByRole('heading', { name: '수정된 앨범', exact: true }).waitFor();
+  await page.locator('.photo-card').click(); await page.locator('#delete-photo').click(); await page.locator('dialog form button').click(); await page.getByRole('heading', { name: '첫 번째 추억의 주인공은?' }).waitFor();
+  await page.locator('#edit').click(); await page.locator('#delete-album').click(); await page.locator('dialog form button').click(); await page.waitForURL('**/albums/'); await page.locator('#seed').click(); await page.locator('.album-card').first().waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.album-cover > img').length === 3);
+  await page.screenshot({ path: fileURLToPath(new URL('../test-results/albums-desktop.png', import.meta.url)) });
+  await page.locator('#search').fill('없는 검색'); assert.equal(await page.locator('.album-card').count(), 0); await page.locator('#search').fill('');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: fileURLToPath(new URL('../test-results/albums-mobile.png', import.meta.url)) });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator('.album-card').first().click(); await page.locator('.photo-card img').waitFor();
+  await page.screenshot({ path: fileURLToPath(new URL('../test-results/album-mobile.png', import.meta.url)) });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const privateUrl = page.url();
+  const outsider = await browser.newPage(); await outsider.goto(privateUrl); await outsider.waitForURL(origin + '/');
+  await outsider.locator('#nickname').fill('추억대장'); await outsider.locator('#login-form button').click(); await outsider.waitForURL('**/albums/'); await outsider.goto(privateUrl); await outsider.getByRole('heading', { name: '추억을 불러오지 못했어요.' }).waitFor();
+  assert.equal(errors.length, 0, errors.join('\n'));
+  console.log('PASS: 로그인, 생성, 코드 참여, 업로드, 영속 저장, 다운로드, 형식 오류, 수정, 사진·앨범 삭제, 예시, 검색, 모바일 오버플로, 비참여 세션 접근');
+} finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
