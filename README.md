@@ -120,8 +120,6 @@ shared-album/
   js/utils.js                입력·파일 검증과 표시 도우미
   config.js                  공개 프로젝트 연결 설정
   supabase/schema.sql        테이블, RPC, 데이터·파일 접근 정책
-  docs/PRD.md                구현 기준 기획서
-  docs/DEVELOPMENT.md         실제 작업·검증 기록
   tests/                     기본·브라우저·서버 권한 테스트
   server.mjs                 패키지 없이 실행하는 로컬 서버
   build.mjs                  정적 배포용 빌드
