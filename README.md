@@ -72,7 +72,7 @@ export const config = {
 5. 배포 후 Supabase의 Site URL에 최종 배포 주소를 반영하고, 두 기기에서 사진 공유와 권한을 확인합니다.
 6. 아래 배포 URL을 실제 주소로 갱신합니다.
 
-**배포 URL: 아직 배포하지 않음.**
+배포 URL: (https://practice3-seven.vercel.app)
 
 빌드 확인:
 
